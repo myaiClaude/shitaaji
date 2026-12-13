@@ -15,6 +15,12 @@ export function masterOf(name) {
   return INGREDIENT_BY_NAME[name];
 }
 
+// 肉・魚は、パックではなくグラム（または枚・切れ）で必要な分だけ買う
+// → パック数も「パックの余り」も出さない
+export function isByWeight(m) {
+  return !!m && m.cat === '肉・魚';
+}
+
 // 材料の量を base 単位に直す（直せないときは null）
 export function toBase(it) {
   const m = masterOf(it.name);
@@ -95,7 +101,7 @@ export function computeLines(items, fridge = {}) {
       left[e.name] = have - line.fromFridge;
       line.toBuy = e.need - line.fromFridge;
       const s = e.m.sell;
-      if (s && line.toBuy > EPS) {
+      if (s && line.toBuy > EPS && !isByWeight(e.m)) {
         line.packs = Math.ceil(line.toBuy / s.size - EPS);
         line.leftover = line.packs * s.size - line.toBuy;
       }
@@ -165,6 +171,7 @@ function withUnit(n, unit) {
 // base 単位の量を、わかりやすい言い方にする（例：えのき 300 → 「1と1/2袋（300g）」）
 export function fmtAmount(m, base) {
   if (base == null) return '';
+  if (isByWeight(m)) return withUnit(Math.round(base * 100) / 100, m.base); // 肉はグラム（または枚）で
   const s = m.sell;
   if (!s || s.unit === m.base || !m.base) return withUnit(Math.round(base * 100) / 100, m.base);
   if ((m.base === 'g' || m.base === 'ml') && BASE_SHOWN.includes(s.unit)) return `${Math.round(base)}${m.base}`;

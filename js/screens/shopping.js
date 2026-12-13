@@ -10,7 +10,7 @@
 import { esc } from '../lib/format.js';
 import { getRecipe } from '../lib/recipes.js';
 import { getPlan, updatePlan, getFridge, getPantry, togglePantry, allItems } from '../lib/plan.js';
-import { computeLines, fmtNeed, fmtAmount, fmtPacks, weekendItems, weekdayItems } from '../lib/calc.js';
+import { computeLines, fmtNeed, fmtAmount, fmtPacks, weekendItems, weekdayItems, isByWeight } from '../lib/calc.js';
 import { toast, copyText } from '../lib/ui.js';
 
 const CAT_ORDER = ['肉・魚', '野菜', '冷凍野菜', '卵・豆腐・乳製品', '主食・麺・皮', '缶詰・乾物', '調味料', 'そのほか'];
@@ -72,7 +72,9 @@ function buyText(l) {
   if (l.optOnly) return 'お好みで';
   if (enoughOf(l)) return '買わなくてOK';
   if (l.packs) return fmtPacks(l);
-  if (l.m.sell && !l.need) return `1${l.m.sell.unit}くらい`;
+  // 肉など、パックで計算しないものは「足りない分」をそのまま
+  if (l.toBuy > EPS && !Object.keys(l.other).length) return fmtAmount(l.m, l.toBuy);
+  if (l.m.sell && !l.need && !isByWeight(l.m)) return `1${l.m.sell.unit}くらい`;
   return fmtNeed(l);
 }
 
@@ -83,7 +85,8 @@ function lineHtml(l, key, checks, showUsers) {
   const have = l.have > EPS ? fmtAmount(l.m, l.have) : 'なし';
   // 売っている単位で買うと、足りない量より多くなるとき
   // 冷蔵庫に少しあるときだけ「足りないのは〇〇」を出す（使う量 − 冷蔵庫）
-  const short = l.have > EPS && l.toBuy > EPS && !enough ? `足りないのは ${fmtAmount(l.m, l.toBuy)}` : '';
+  // （パックで買うときだけ。肉のように足りない分をそのまま買うものは「買う量」と同じなので出さない）
+  const short = l.packs && l.have > EPS && l.toBuy > EPS && !enough ? `足りないのは ${fmtAmount(l.m, l.toBuy)}` : '';
   const notes = [];
   if (short) notes.push(short);
   if (l.leftover > EPS) notes.push(`買ったあと余る ${fmtAmount(l.m, l.leftover)}`);
@@ -130,11 +133,11 @@ export function shoppingScreen() {
     </div>
     <button class="btn green" id="send">📤 買い物リストを送る・コピー</button>
 
-    <p class="muted">パックの量（1パック何gなど）がお店とちがうときは、<a href="#/sell">食材の売り単位</a>で直せます。</p>
+    <p class="muted">肉・魚は、必要なグラム（または枚）で出しています。そのほかのパックや袋の量がお店とちがうときは、<a href="#/sell">食材の売り単位</a>で直せます。</p>
 
     ${weekend.length ? `
       <h2 class="genre-title">① 週末の仕込みで買うもの</h2>
-      <p class="muted genre-desc">「使う量」から「冷蔵庫にある」分を引いて、売っている単位（パック・袋など）で「買う量」を出しています。買ったらチェック。</p>
+      <p class="muted genre-desc">「使う量」から「冷蔵庫にある」分を引いた分が「買う量」です。肉・魚はグラム（または枚）、そのほかは売っている単位（パック・袋など）で出しています。買ったらチェック。</p>
       <div class="card"><ul class="items shop-list">${weekend.map((l) => lineHtml(l, `w:${l.name}`, checks, true)).join('')}</ul></div>` : ''}
 
     ${days.length ? `

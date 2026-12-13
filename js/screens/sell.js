@@ -10,19 +10,20 @@ import { INGREDIENTS } from '../data/ingredients.js';
 import { setSellSize, originalSellSize } from '../lib/master.js';
 import { toast } from '../lib/ui.js';
 
-const CAT_ORDER = ['肉・魚', '野菜', '冷凍野菜', '卵・豆腐・乳製品', '主食・麺・皮', '缶詰・乾物', '調味料', 'そのほか'];
+const CAT_ORDER = ['野菜', '冷凍野菜', '卵・豆腐・乳製品', '主食・麺・皮', '缶詰・乾物', '調味料', 'そのほか'];
 let query = '';
 
 export function sellScreen() {
   // 売り単位と、量の単位がちがうものだけ（「1本＝1本」のようなものは直すところがない）
-  const items = INGREDIENTS.filter((m) => m.sell && !m.hidden && m.sell.unit !== m.base);
+  // 肉・魚はグラムで買うので、ここには出さない
+  const items = INGREDIENTS.filter((m) => m.sell && !m.hidden && m.sell.unit !== m.base && m.cat !== '肉・魚');
   const shown = items.filter((m) => !query || m.name.includes(query));
   const cats = CAT_ORDER.filter((c) => shown.some((m) => m.cat === c));
   const changed = items.filter((m) => m.sell.size !== originalSellSize(m.name)).length;
 
   const html = `
     <p class="muted">お店で売っている1パック・1袋の量です。買い物リストの「何パック買うか」「いくつ余るか」の計算に使います。いつも買うお店の量に合わせて直してください。</p>
-    <input class="input" type="search" id="sell-q" placeholder="食材の名前でさがす（例：豚、えのき）" value="${esc(query)}">
+    <input class="input" type="search" id="sell-q" placeholder="食材の名前でさがす（例：えのき、豆腐）" value="${esc(query)}">
     ${changed ? `<p class="muted">直した食材：${changed}品</p>` : ''}
     ${cats.map((c) => `
       <div class="card">
@@ -42,7 +43,7 @@ export function sellScreen() {
           }).join('')}
         </ul>
       </div>`).join('') || '<p class="empty">見つかりませんでした</p>'}
-    <p class="muted">ここにない食材（にんじん1本、玉ねぎ1個など、1つずつ買うもの）は、直すところがありません。</p>
+    <p class="muted">肉・魚は、買い物リストで必要なグラム（または枚）をそのまま出すので、ここにはありません。にんじん1本、玉ねぎ1個など、1つずつ買うものも直すところがありません。</p>
   `;
 
   return {

@@ -69,6 +69,11 @@ let picking = null; // 量を入れようとしている食材の名前
 
 // 量のボタン：g・ml で数える食材は g・ml で、それ以外は売り単位の分数で
 function amountChoices(m) {
+  // 肉・魚はグラム（枚・切れで数えるものは数）で
+  if (m.cat === '肉・魚') {
+    const list = m.base === 'g' ? [50, 100, 150, 200, 300, 400] : [1, 2, 3, 4, 6, 8];
+    return list.map((v) => ({ label: `${v}${m.base}`, base: v }));
+  }
   if ((m.base === 'g' || m.base === 'ml') && ['パック', '箱', '本'].includes(m.sell.unit)) {
     const list = m.base === 'ml' ? [100, 200, 300, 500] : [50, 100, 150, 200, 300];
     return list.map((v) => ({ label: `${v}${m.base}`, base: v }));
