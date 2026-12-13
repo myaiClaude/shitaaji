@@ -303,3 +303,16 @@ ol.howto li { padding: 4px 0; }
 .sell-edit .input { width: 80px; min-height: 44px; margin: 0; text-align: right; }
 .sub-title { margin: 14px 0 6px; font-size: 1rem; }
 .prep-line details, .card details summary { cursor: pointer; }
+
+/* ---------- 買い物リスト：使う量｜冷蔵庫にある｜買う量 ---------- */
+.shop-body { flex: 1; min-width: 0; }
+.shop-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.shop-name { font-weight: 700; font-size: 1.05rem; }
+.shop-buy { color: var(--accent); white-space: nowrap; }
+.shop-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; margin: 6px 0 4px; }
+.shop-grid > span { background: var(--bg); border-radius: 8px; padding: 4px 6px; font-size: .9rem; line-height: 1.3; }
+.shop-grid small { display: block; color: var(--sub); font-size: .72rem; }
+.shop-grid .buy { background: var(--accent-soft); font-weight: 700; }
+.shop-line.got .shop-grid { opacity: .5; }
+/* 売り単位の画面 */
+.sell-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }

@@ -1,25 +1,21 @@
 // =============================================================
 // 設定の画面
-// ・電子レンジのW数  ・バックアップ  ・食材の売り単位  ・データのチェック  ・ホーム画面に追加する方法
+// ・電子レンジのW数  ・バックアップ  ・食材の売り単位（#/sell へ）  ・データのチェック  ・ホーム画面に追加する方法
 // =============================================================
 import { getSettings } from '../lib/store.js';
 import { checkRecipes } from '../lib/check.js';
 import { esc } from '../lib/format.js';
 import { wattToggle, mountWattToggle } from './recipes.js';
 import { exportBackup, parseBackup, restoreBackup, lastBackupDate } from '../lib/backup.js';
-import { INGREDIENTS } from '../data/ingredients.js';
-import { setSellSize, originalSellSize } from '../lib/master.js';
 import { getAllRecipes } from '../lib/recipes.js';
 import { shortDate, daysBetween, today } from '../lib/dates.js';
 import { toast } from '../lib/ui.js';
 
-let showSell = false;
 
 export function settingsScreen() {
   const watt = Number(getSettings().watt);
   const last = lastBackupDate();
   const ago = last ? daysBetween(last, today()) : null;
-  const sellItems = INGREDIENTS.filter((m) => m.sell && !m.hidden && m.sell.unit !== m.base);
   const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 
   const html = `
@@ -52,20 +48,10 @@ export function settingsScreen() {
         </ol>`}
     </div>
 
-    <div class="card">
-      <div class="row-between">
-        <div><h3 style="margin:0">食材の売り単位</h3><span class="muted">買い物リストのパック数の計算に使います</span></div>
-        <button class="small-btn" id="toggle-sell">${showSell ? '閉じる' : '開く'}</button>
-      </div>
-      ${showSell ? `
-        <ul class="items">
-          ${sellItems.map((m) => `
-            <li class="row-between">
-              <span>${esc(m.name)}<br><span class="muted small">${m.sell.size !== originalSellSize(m.name) ? `元は ${originalSellSize(m.name)}${esc(m.base)}` : ''}</span></span>
-              <span class="sell-edit">1${esc(m.sell.unit)}＝<input class="input" type="number" inputmode="decimal" step="any" data-sell="${esc(m.name)}" value="${m.sell.size}">${esc(m.base)}</span>
-            </li>`).join('')}
-        </ul>` : ''}
-    </div>
+    <a class="recipe-row" href="#/sell">
+      <span class="body"><span class="name">🛒 食材の売り単位</span><br><span class="muted">1パック何g・1袋何gなどを、いつものお店に合わせて直す</span></span>
+      <span class="arrow">›</span>
+    </a>
 
     <div class="card">
       <h3>レシピデータのチェック</h3>
@@ -102,12 +88,6 @@ export function settingsScreen() {
           e.target.value = '';
         }
       });
-      root.querySelector('#toggle-sell').addEventListener('click', () => { showSell = !showSell; rerender(); });
-      root.querySelectorAll('[data-sell]').forEach((inp) => inp.addEventListener('change', () => {
-        setSellSize(inp.dataset.sell, Number(inp.value));
-        toast(`${inp.dataset.sell}の売り単位を直しました`);
-        rerender();
-      }));
       root.querySelector('#check').addEventListener('click', () => {
         const r = checkRecipes(getAllRecipes());
         root.querySelector('#result').innerHTML = `

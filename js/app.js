@@ -22,6 +22,7 @@ import { cookScreen, resetCook } from './screens/cook.js';
 import { lineScreen } from './screens/line.js';
 import { editScreen, resetEditDraft } from './screens/edit.js';
 import { aiAddScreen } from './screens/aiAdd.js';
+import { sellScreen } from './screens/sell.js';
 import { initTimers } from './lib/timer.js';
 import { applyMasterChanges } from './lib/master.js';
 
@@ -49,6 +50,7 @@ const ROUTES = [
   { path: /^\/recipe\/([\w-]+)$/, tab: 'recipes', screen: (id) => recipeDetailScreen(id) },
   { path: /^\/rules$/, tab: 'recipes', screen: () => rulesScreen() },
   { path: /^\/ai-add$/, tab: 'recipes', screen: () => aiAddScreen() },
+  { path: /^\/sell$/, tab: 'settings', screen: () => sellScreen() },
   {
     path: /^\/edit\/([\w-]+)$/, tab: 'recipes', screen: (id) => editScreen(id),
     // ほかの画面から来たときは、入力途中の内容を消して最初から

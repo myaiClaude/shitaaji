@@ -2,79 +2,109 @@
 // 買い物リスト
 // -------------------------------------------------------------
 // ① 週末の仕込みで使うもの（主菜の袋＋副菜）… 冷蔵庫の残り物を差し引き、パック・袋の数で
-// ② 平日に使うもの（当日足すもの・タレ）    … 卵・豆腐・麺など
-// ③ 調味料・家にあるもの                   … 「家にある」にチェックすると外れる（次の週も覚えておく）
+// ② 平日に、料理ごとに買うもの（当日足すもの・タレ）… その料理を作る日に買えるように、料理ごとに分ける
+//    冷蔵庫の残り物は、週末に使ったあと残る分を、料理の順に当てる
+// ③ 調味料・家にあるもの … 「家にある」にチェックすると外れる（次の週も覚えておく）
+// 1つの食材は「使う量 ｜ 冷蔵庫にある ｜ 買う量」の3つのマスで見せる。
 // =============================================================
 import { esc } from '../lib/format.js';
 import { getRecipe } from '../lib/recipes.js';
 import { getPlan, updatePlan, getFridge, getPantry, togglePantry, allItems } from '../lib/plan.js';
-import { computeLines, aggregate, fmtNeed, fmtAmount, fmtPacks } from '../lib/calc.js';
+import { computeLines, fmtNeed, fmtAmount, fmtPacks, weekendItems, weekdayItems } from '../lib/calc.js';
 import { toast, copyText } from '../lib/ui.js';
 
 const CAT_ORDER = ['肉・魚', '野菜', '冷凍野菜', '卵・豆腐・乳製品', '主食・麺・皮', '缶詰・乾物', '調味料', 'そのほか'];
+const EPS = 1e-6;
+const byCat = (a, b) => CAT_ORDER.indexOf(a.m.cat) - CAT_ORDER.indexOf(b.m.cat);
 
-function isPantryItem(l) {
-  return l.m.pantry;
+// 冷蔵庫の量（have）を、行に書きこむ
+function withHave(lines, fridge) {
+  for (const l of lines) l.have = fridge[l.name] || 0;
+  return lines;
 }
 
 // 買い物リストのデータを作る（画面と「送る」の両方で使う）
-// 同じ食材を2回買わないように、週末と平日の量を合わせてからパック数を出す。
-// 週末の仕込みで使うものは①に、平日だけで使うものは②に入れる。
+//   weekend : ① の行
+//   days    : ② [{ recipe, index, lines }] 料理ごと
+//   pantry  : ③ 調味料（週末と平日を合わせた量）
 export function buildShopping(plan = getPlan()) {
-  const { wItems, dItems } = allItems(plan);
-  const all = computeLines([...wItems, ...dItems], getFridge()).lines;
-  const wAgg = Object.fromEntries(aggregate(wItems).map((e) => [e.name, e]));
-  const dAgg = Object.fromEntries(aggregate(dItems).map((e) => [e.name, e]));
-  for (const l of all) { l.w = wAgg[l.name]; l.d = dAgg[l.name]; }
-  const notPantry = all.filter((l) => !isPantryItem(l));
-  const weekend = notPantry.filter((l) => l.w && !l.w.optOnly);
-  const weekday = notPantry.filter((l) => !(l.w && !l.w.optOnly));
-  const pantry = all.filter(isPantryItem);
-  return { weekend, weekday, pantry };
+  const fridge = getFridge();
+  // ① 週末：主菜の袋＋副菜（回分をかける）
+  const wItems = [
+    ...plan.recipeIds.flatMap((id) => weekendItems(getRecipe(id))),
+    ...plan.sides.flatMap((x) => weekendItems(getRecipe(x.id), x.n)),
+  ];
+  const w = computeLines(wItems, fridge);
+  const weekend = withHave(w.lines, fridge).filter((l) => !l.m.pantry).sort(byCat);
+
+  // ② 平日：料理ごと。冷蔵庫には「週末に使った残り」と「買ったパックの余り」が入っているとして、
+  //    上の料理から順に作ったときの量で計算する
+  const addLeftovers = (fridgeLeft, lines) => {
+    const next = { ...fridgeLeft };
+    for (const l of lines) if (l.leftover > EPS && l.m.sell && !l.m.pantry) next[l.name] = (next[l.name] || 0) + l.leftover;
+    return next;
+  };
+  let left = addLeftovers(w.fridgeLeft, w.lines);
+  const days = plan.recipeIds.map((id, index) => {
+    const r = getRecipe(id);
+    const items = weekdayItems(r);
+    const before = { ...left };
+    const c = computeLines(items, left);
+    left = addLeftovers(c.fridgeLeft, c.lines);
+    const lines = withHave(c.lines, before).filter((l) => !l.m.pantry).sort(byCat);
+    return { recipe: r, index, lines };
+  }).filter((d) => d.lines.length);
+
+  // ③ 調味料：全部合わせて
+  const { wItems: aw, dItems: ad } = allItems(plan);
+  const pantry = computeLines([...aw, ...ad], {}).lines.filter((l) => l.m.pantry);
+  return { weekend, days, pantry };
 }
 
+// 冷蔵庫の分で足りるか（「少し」だけ使うものは、冷蔵庫に少しでもあれば足りるとする）
+const enoughOf = (l) => !l.optOnly && (
+  (l.need > EPS && l.toBuy <= EPS && !Object.keys(l.other).length)
+  || (l.need <= EPS && !Object.keys(l.other).length && (l.have || 0) > EPS)
+);
+
+// 「買う量」のマスの文字
 function buyText(l) {
   if (l.optOnly) return 'お好みで';
+  if (enoughOf(l)) return '買わなくてOK';
   if (l.packs) return fmtPacks(l);
-  if (l.need > 0 && l.toBuy <= 1e-6) return '冷蔵庫の分で足ります';
   if (l.m.sell && !l.need) return `1${l.m.sell.unit}くらい`;
   return fmtNeed(l);
 }
 
-function lineHtml(l, key, checks) {
-  const checked = !!checks[key];
-  const enough = l.need > 0 && l.toBuy <= 1e-6;
-  const sub = [];
-  const both = l.w && l.d && !l.w.optOnly && !l.d.optOnly;
-  if (both) sub.push(`週末 ${fmtNeed(l.w)}・平日 ${fmtNeed(l.d)}`);
-  else if (l.need > 0) sub.push(`使う量 ${fmtNeed(l)}`);
-  if (l.fromFridge > 0) sub.push(`冷蔵庫から ${fmtAmount(l.m, l.fromFridge)}`);
-  if (l.leftover > 1e-6 && !l.m.pantry) sub.push(`余り ${fmtAmount(l.m, l.leftover)}`);
-  const users = [...l.recipeIds].map((id) => getRecipe(id)?.name).filter(Boolean);
+function lineHtml(l, key, checks, showUsers) {
+  const enough = enoughOf(l);
+  const checked = !!checks[key] || enough;
+  const use = l.optOnly ? 'お好みで' : fmtNeed(l) || '少し';
+  const have = l.have > EPS ? fmtAmount(l.m, l.have) : 'なし';
+  // 売っている単位で買うと、足りない量より多くなるとき
+  // 冷蔵庫に少しあるときだけ「足りないのは〇〇」を出す（使う量 − 冷蔵庫）
+  const short = l.have > EPS && l.toBuy > EPS && !enough ? `足りないのは ${fmtAmount(l.m, l.toBuy)}` : '';
+  const notes = [];
+  if (short) notes.push(short);
+  if (l.leftover > EPS) notes.push(`買ったあと余る ${fmtAmount(l.m, l.leftover)}`);
+  if (l.have > l.need + EPS && l.need > EPS) notes.push(`冷蔵庫に ${fmtAmount(l.m, l.have - l.need)} 残る`);
+  const users = showUsers ? [...l.recipeIds].map((id) => getRecipe(id)?.name).filter(Boolean).join('・') : '';
   return `
-    <li class="shop-line ${checked || enough ? 'got' : ''}">
+    <li class="shop-line ${checked ? 'got' : ''}">
       <label>
-        <input type="checkbox" data-check="${esc(key)}" ${checked || enough ? 'checked' : ''} ${enough ? 'disabled' : ''}>
+        <input type="checkbox" data-check="${esc(key)}" ${checked ? 'checked' : ''} ${enough ? 'disabled' : ''}>
         <span class="shop-body">
-          <span class="shop-name">${esc(l.name)}</span> <b class="shop-buy">${esc(buyText(l))}</b><br>
-          ${sub.length ? `<span class="muted">${esc(sub.join('／'))}</span><br>` : ''}
-          <span class="muted small">${esc(users.join('・'))}</span>
+          <span class="shop-head"><span class="shop-name">${esc(l.name)}</span><b class="shop-buy">${esc(buyText(l))}</b></span>
+          <span class="shop-grid">
+            <span><small>使う量</small>${esc(use)}</span>
+            <span><small>冷蔵庫にある</small>${esc(have)}</span>
+            <span class="buy"><small>買う量</small>${esc(enough ? 'なし' : buyText(l))}</span>
+          </span>
+          ${notes.length ? `<span class="muted small">${esc(notes.join('／'))}</span><br>` : ''}
+          ${users ? `<span class="muted small">${esc(users)}</span>` : ''}
         </span>
       </label>
     </li>`;
-}
-
-function section(title, desc, lines, prefix, checks) {
-  if (!lines.length) return '';
-  const cats = CAT_ORDER.filter((c) => lines.some((l) => l.m.cat === c));
-  return `
-    <h2 class="genre-title">${esc(title)}</h2>
-    <p class="muted genre-desc">${esc(desc)}</p>
-    ${cats.map((c) => `
-      <div class="card">
-        <div class="section-label">${esc(c)}</div>
-        <ul class="items shop-list">${lines.filter((l) => l.m.cat === c).map((l) => lineHtml(l, `${prefix}:${l.name}`, checks)).join('')}</ul>
-      </div>`).join('')}`;
 }
 
 export function shoppingScreen() {
@@ -86,7 +116,7 @@ export function shoppingScreen() {
       html: '<p class="empty">まだ今週の料理が選ばれていません。</p><a class="btn" href="#/plan">おまかせセットへ</a>',
     };
   }
-  const { weekend, weekday, pantry } = buildShopping(plan);
+  const { weekend, days, pantry } = buildShopping(plan);
   const have = getPantry();
   const checks = plan.shopChecks;
   const pantryNeed = pantry.filter((l) => !have[l.name]);
@@ -100,8 +130,21 @@ export function shoppingScreen() {
     </div>
     <button class="btn green" id="send">📤 買い物リストを送る・コピー</button>
 
-    ${section('① 週末の仕込みで使うもの', '冷蔵庫の残り物を差し引いて、売っている単位で出しています。買ったらチェック。', weekend, 'w', checks)}
-    ${section('② 平日に使うもの', '当日に足すもの（卵・豆腐・麺など）。日持ちを見て、平日に買い足してもOK。', weekday, 'd', checks)}
+    <p class="muted">パックの量（1パック何gなど）がお店とちがうときは、<a href="#/sell">食材の売り単位</a>で直せます。</p>
+
+    ${weekend.length ? `
+      <h2 class="genre-title">① 週末の仕込みで買うもの</h2>
+      <p class="muted genre-desc">「使う量」から「冷蔵庫にある」分を引いて、売っている単位（パック・袋など）で「買う量」を出しています。買ったらチェック。</p>
+      <div class="card"><ul class="items shop-list">${weekend.map((l) => lineHtml(l, `w:${l.name}`, checks, true)).join('')}</ul></div>` : ''}
+
+    ${days.length ? `
+      <h2 class="genre-title">② 平日に、料理ごとに買うもの</h2>
+      <p class="muted genre-desc">その料理を作る日に足すもの（卵・豆腐・麺など）です。食べたい日に、その料理の分だけ買えばOK。「冷蔵庫にある」は、週末に使った残りと買ったパックの余りを、上の料理から順に使ったときの量です。</p>
+      ${days.map((d) => `
+        <div class="card">
+          <h3 style="margin-top:0">🍳 ${esc(d.recipe.name)}</h3>
+          <ul class="items shop-list">${d.lines.map((l) => lineHtml(l, `d:${d.index}:${l.name}`, checks, false)).join('')}</ul>
+        </div>`).join('')}` : ''}
 
     <h2 class="genre-title">③ 調味料・家にあるもの</h2>
     <p class="muted genre-desc">家にあるものは「家にある」を押すと外れます。チェックは次の週も覚えています。</p>
@@ -129,11 +172,14 @@ export function shoppingScreen() {
     const ch = getPlan().shopChecks;
     const h = getPantry();
     const lineOf = (l) => `・${l.name} ${buyText(l)}`;
-    const need = (l, key) => !ch[key] && !(l.need > 0 && l.toBuy <= 1e-6) && !l.optOnly;
+    const need = (l, key) => !ch[key] && !enoughOf(l) && !l.optOnly;
     const w = fresh.weekend.filter((l) => need(l, `w:${l.name}`)).map(lineOf);
-    const d = fresh.weekday.filter((l) => need(l, `d:${l.name}`)).map(lineOf);
+    const d = fresh.days.flatMap((day) => {
+      const list = day.lines.filter((l) => need(l, `d:${day.index}:${l.name}`)).map(lineOf);
+      return list.length ? ['', `【平日：${day.recipe.name}】`, ...list] : [];
+    });
     const p = fresh.pantry.filter((l) => !h[l.name]).map((l) => `・${l.name}`);
-    return ['🛒 買い物リスト', '', '【週末の仕込み】', ...w, '', '【平日に使うもの】', ...d, ...(p.length ? ['', '【調味料（家にあるか見てね）】', ...p] : [])].join('\n');
+    return ['🛒 買い物リスト', '', '【週末の仕込み】', ...w, ...d, ...(p.length ? ['', '【調味料（家にあるか見てね）】', ...p] : [])].join('\n');
   }
 
   return {
