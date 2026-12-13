@@ -274,12 +274,11 @@ export function recipeDetailScreen(id) {
     parts.push(listCard('小分けのルール', SIDE_RULES.map((l) => applyWatt(l, watt))));
   }
 
-  // 袋ラベル
+  // 当日のかんたんメモ（袋には書かなくてOK。調理モードにも出る）
   if (r.label) {
     parts.push(`
       <div class="card box-label">
-        <div class="section-label">袋ラベルに書くこと</div>
-        <div><b>${esc(r.name)}</b>　仕込み日：◯/◯</div>
+        <div class="section-label">当日のかんたんメモ</div>
         <div>${esc(applyWatt(r.label, watt))}</div>
       </div>`);
   }

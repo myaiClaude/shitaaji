@@ -205,7 +205,7 @@ export function editScreen(id) {
     </div>
 
     <div class="card form">
-      <label>袋ラベルに書くこと（当日の水と加熱時間）<input class="input" data-path="label" value="${esc(d.label || '')}" placeholder="例：水大さじ2｜蓋をして中火5分"></label>
+      <label>当日のかんたんメモ（水と加熱時間）<input class="input" data-path="label" value="${esc(d.label || '')}" placeholder="例：水大さじ2｜蓋をして中火5分"></label>
     </div>
 
     <button class="btn" id="save">保存する</button>

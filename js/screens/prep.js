@@ -3,7 +3,8 @@
 // -------------------------------------------------------------
 // コンロの上に台（まな板）を置いて作業するので、仕込み全体を3つに分けます：
 //   ① 台の上でやること（コンロを使う前に全部）
-//        ・まとめて作る袋（凍ったまま・流水解凍）：野菜を切る → 調味料 → 肉 → 野菜をのせる → 平らにして冷凍
+//        ・まとめて作る袋（凍ったまま・流水解凍）：野菜を切る → 肉を料理ごとに分ける
+//          → 調味料を入れてもむ → 野菜をのせる → 平らにして袋に書いて冷凍
 //        ・副菜の「切る」作業も、袋の野菜と一緒に「野菜を切る」でまとめてやる
 //        ・1品ずつ作るものの、切る・包むなどの下ごしらえ（コンロを使わない副菜もここ）
 //   ② コンロでやること（台をどかしてから）：焼く・炒める・煮る（副菜は最後にまとめて）
@@ -170,12 +171,6 @@ export function prepScreen() {
       <ul class="items">${body}</ul>
     </div>` : '';
 
-  const perRecipe = (kind, prefix, withNote) => batch.map(({ r, i }) => {
-    const items = itemsOf(r, kind);
-    if (!items.length) return '';
-    const note = withNote ? (r.bag || []).map((g) => g.note).filter(Boolean).join(' ') : '';
-    return check(`${prefix}:${i}`, checks, esc(r.name), esc(items.join('、')) + (note ? `<br>💡 ${esc(note)}` : ''));
-  }).join('');
 
   // ---------- ① 台の上 ----------
   const cutLines = batch.flatMap(({ r, i }) => (r.bag || []).flatMap((g) => g.items.map(parseItem))
@@ -212,11 +207,49 @@ export function prepScreen() {
     <h3 class="sub-title">まとめて作る袋（${batch.length}袋）</h3>
     <p class="muted">冷凍用の保存袋（Mサイズ）を${batch.length}枚用意して、全部の袋で同じ作業を順番にします。肉は2cm角くらいの小さめに切ると、凍ったままでも火が通りやすくなります。</p>
     ${cutCard}` : cutCard;
+  // 2. 肉を料理ごとに分ける（袋の料理も、1品ずつ作る料理も）
+  const meatOf = (r) => {
+    const out = itemsOf(r, 'meat');
+    for (const u of r.uses || []) {
+      const src = getRecipe(u.id);
+      for (const raw of (src?.bag || []).flatMap((g) => g.items)) {
+        const it = parseItem(raw);
+        if (kindOf(it) === 'meat' && !(u.without || []).includes(it.name)) out.push(`${scaledItemText(raw, u.ratio)}（${src.name}の分）`);
+      }
+    }
+    return out;
+  };
+  const meatLines = [
+    ...batch.map(({ r, i }) => ({ r, key: `meat:${i}`, bag: true })),
+    ...works.filter((w) => !w.isSide).map((w) => ({ r: w.r, key: `meat:${w.key}`, bag: false })),
+  ].map(({ r, key, bag }) => {
+    const items = meatOf(r);
+    if (!items.length) return '';
+    return check(key, checks, esc(r.name), esc(items.join('、')) + (bag ? '<br>→ 冷凍用の保存袋に入れる' : ''));
+  }).join('');
+  const meatCard = sub(batch.length ? '2. 肉を料理ごとに分ける' : '肉を料理ごとに分ける',
+    '買ってきた肉を、料理ごとの量に分けます。袋の料理は、そのまま保存袋へ。', meatLines);
+
+  // 3. 調味料を入れてもむ → 野菜を上にのせる（1つの料理で続けてやる）
+  const mixLines = batch.map(({ r, i }) => {
+    const sea = itemsOf(r, 'seasoning');
+    const veg = itemsOf(r, 'veg');
+    const note = (r.bag || []).map((g) => g.note).filter(Boolean).join(' ');
+    const lines = [
+      sea.length ? `調味料：${sea.join('、')} を入れて、袋の上からもむ` : '',
+      veg.length ? `→ 野菜：${veg.join('、')} を上にのせる（混ぜない）` : '',
+    ].filter(Boolean).map((l) => esc(l)).join('<br>');
+    return check(`mix:${i}`, checks, esc(r.name), lines + (note ? `<br>💡 ${esc(note)}` : ''));
+  }).join('');
+
+  // 4. 空気を抜いて平らにし、料理名と仕込み日を書いて冷凍
+  const flatLines = batch.map(({ r, i }) => check(`flat:${i}`, checks, esc(r.name),
+    `厚さ1〜2cmに平らに → 袋に「${esc(r.name)}　${esc(shortDate(today()))}」と書く${(r.yield || 1) > 1 ? `（${r.yield}袋）` : ''}`)).join('');
+
   const batchRest = batch.length ? `
-    ${sub('2. 全部の袋に調味料を入れて混ぜる', '', perRecipe('seasoning', 'sea', false))}
-    ${sub('3. 肉を入れて、袋の上からもむ', '', perRecipe('meat', 'meat', true))}
-    ${sub('4. 野菜を上にのせる（混ぜない）', '混ぜると野菜から水が出ます', perRecipe('veg', 'veg', false))}
-    ${sub('5. 空気を抜いて、平らにして冷凍', '', batch.map(({ r, i }) => check(`flat:${i}`, checks, esc(r.name), '厚さ1〜2cmに平らに')).join(''))}` : '';
+    ${meatCard}
+    ${sub('3. 調味料を入れてもむ → 野菜を上にのせる', '1つの料理ずつ、続けてやります。野菜は混ぜると水が出るので、のせるだけ。', mixLines)}
+    ${sub('4. 空気を抜いて平らにし、袋に書いて冷凍', '袋には料理名と仕込み日だけでOK（水の量や加熱時間は、当日の調理モードに出ます）', flatLines)}` : meatCard;
 
   const stepChecks = (w, place) => w.steps
     .map((st, j) => ({ st, j }))
@@ -251,7 +284,7 @@ export function prepScreen() {
     return `
       <div class="card">
         <h3>${esc(w.title)}${w.isSide ? ' <span class="tag">副菜</span>' : ` <span class="tag">${esc(w.r.freeze)}</span>`}</h3>
-        <details><summary class="muted">材料を見る</summary>${mats}</details>
+        <details open><summary class="muted">材料を見る</summary>${mats}</details>
         ${cuts || steps ? `<ul class="items">${cuts}${steps}</ul>` : '<p class="muted">台の上でやることはありません</p>'}
         ${w.isSide && w.n >= 4 ? `<p class="note">${esc(SIDE_BIG_NOTE)}</p>` : ''}
       </div>`;
@@ -266,7 +299,7 @@ export function prepScreen() {
   const stoveSides = sides.filter(usesStove).map((w) => `
       <div class="card">
         <h3>${esc(w.title)} <span class="tag">副菜</span></h3>
-        <details><summary class="muted">材料を見る</summary>${matsOf(w)}</details>
+        <details open><summary class="muted">材料を見る</summary>${matsOf(w)}</details>
         <ul class="items">${sideOtherBoard(w)}${stepChecks(w, '火')}</ul>
         ${w.n >= 4 ? `<p class="note">${esc(SIDE_BIG_NOTE)}</p>` : ''}
       </div>`).join('');
@@ -285,8 +318,9 @@ export function prepScreen() {
         ${w.isSide ? `<p class="note">${SIDE_RULES.slice(0, 2).map((l) => esc(l)).join('<br>')}</p>` : ''}
       </div>`;
   }).join('');
-  const labelHtml = sub('袋に書く', '料理名・仕込み日・当日の水と加熱時間（袋ラベルの画面にまとめてあります）',
-    batch.map(({ r, i }) => check(`label:${i}`, checks, esc(r.name), esc(applyWatt(r.label, watt)))).join(''));
+  // 袋には料理名と仕込み日だけ書く（水の量・流水解凍・加熱時間は、当日の調理モードに出る）
+  const labelHtml = sub('袋に書く', `料理名と仕込み日（${shortDate(today())}）だけでOK。水の量や加熱時間は、当日の調理モードに出ます。`,
+    entries.filter((e) => !BATCH_TYPES.includes(e.r.freeze)).map(({ r, i }) => check(`label:${i}`, checks, esc(r.name), (r.yield || 1) > 1 ? `${r.yield}袋` : '')).join(''));
 
   // 在庫に追加したあと：余った食材を冷蔵庫に引き継ぐ
   // （平日に使う分も引いた、来週の週末に残っていそうな量）
@@ -377,25 +411,23 @@ export function prepScreen() {
 // =============================================================
 export function labelsScreen() {
   const plan = getPlan();
-  const watt = Number(getSettings().watt);
   const bags = plan.recipeIds.flatMap((id) => {
     const r = getRecipe(id);
     return Array.from({ length: r.yield || 1 }, () => r);
   });
   const html = bags.length ? `
     <div class="row-between" style="margin-bottom:10px">
-      <span class="muted">仕込み日 ${esc(shortDate(today()))}・${bags.length}袋</span>${wattToggle(watt)}
+      <span class="muted">仕込み日 ${esc(shortDate(today()))}・${bags.length}袋</span>
     </div>
     ${bags.map((r) => `
       <div class="card box-label label-card">
         <div class="label-name">${esc(r.name)}</div>
-        <div>仕込み ${esc(shortDate(today()))}　<span class="muted">期限 2週間</span></div>
-        <div class="label-how">${esc(applyWatt(r.label || '', watt))}</div>
-      </div>`).join('')}` : '<p class="empty">まだ今週の料理が選ばれていません。</p><a class="btn" href="#/plan">おまかせセットへ</a>';
+        <div>仕込み ${esc(shortDate(today()))}</div>
+      </div>`).join('')}
+    <p class="muted">袋には料理名と仕込み日だけ書けばOKです。水の量・流水解凍・加熱時間は、当日の調理モードに出ます。</p>` : '<p class="empty">まだ今週の料理が選ばれていません。</p><a class="btn" href="#/plan">おまかせセットへ</a>';
   return {
     title: '袋ラベル',
     back: '/weekend',
     html,
-    mount(root, rerender) { mountWattToggle(root, rerender); },
   };
 }

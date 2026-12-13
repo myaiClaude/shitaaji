@@ -43,7 +43,7 @@ export function weekendScreen() {
     ${step(3, '#/sides', '副菜の作り置き', sideNeed === 0 ? `在庫が${sideStock}回分あるので、今週は作らなくてOK` : plan.sides.length ? plan.sides.map((x) => `${getRecipe(x.id).name} ${x.n}回分`).join('・') : `${sideNeed}回分つくる（在庫 ${sideStock}回分／目標${SIDE_TARGET}回分）`, sideNeed === 0 || planServings(plan.sides) >= sideNeed)}
     ${step(4, '#/shopping', '買い物リスト', '残り物を差し引いて、パックや袋の数で', false)}
     ${step(5, '#/prep', '仕込みモード', plan.stocked ? '在庫に追加しました' : 'まとめて作る順番で案内', plan.stocked)}
-    ${step(6, '#/labels', '袋ラベル', '袋に書くこと（料理名・仕込み日・水と加熱時間）', false)}
+    ${step(6, '#/labels', '袋ラベル', '袋に書くこと（料理名・仕込み日）', false)}
 
     <button class="btn sub" id="reset" style="margin-top:20px">新しい週を始める</button>
     <p class="muted" style="text-align:center">今週選んだ料理と、買い物・仕込みのチェックを消します。<br>冷蔵庫の残り物と、家にある調味料のチェックはそのまま残ります。</p>
