@@ -12,6 +12,7 @@ import { ratingHtml, mountRating } from './rating.js';
 
 // 一覧で選んでいるジャンル（画面を行き来しても覚えておく）
 let selectedGenre = 'すべて';
+let selectedFreeze = 'すべて'; // 冷凍のしかた（凍ったまま・流水解凍 など）
 let searchText = '';
 
 // ---------- 料理につける小さな札 ----------
@@ -37,7 +38,7 @@ function recipeRow(r) {
     .map((x) => parseItem(x).name).join(' ');
   const search = `${r.no} ${r.name} ${r.genre} ${r.main} ${r.mainNote || ''} ${r.freeze} ${itemNames}`;
   return `
-    <a class="recipe-row" href="#/recipe/${esc(r.id)}" data-genre="${esc(r.genre)}" data-search="${esc(search)}">
+    <a class="recipe-row" href="#/recipe/${esc(r.id)}" data-genre="${esc(r.genre)}" data-freeze="${esc(r.freeze)}" data-search="${esc(search)}">
       <span class="no">${esc(r.no)}</span>
       <span class="body">
         <span class="name">${esc(r.name)}</span><br>
@@ -53,6 +54,9 @@ function recipeRow(r) {
 export function recipeListScreen() {
   const recipes = getAllRecipes();
   const genres = ['すべて', ...GENRES.map((g) => g.name)];
+  // 冷凍のしかた：レシピがあるものだけ、件数つきで
+  const freezes = FREEZE_TYPES.map((f) => f.name).filter((f) => recipes.some((r) => r.freeze === f));
+  if (selectedFreeze !== 'すべて' && !freezes.includes(selectedFreeze)) selectedFreeze = 'すべて';
 
   const sections = GENRES.map((g) => {
     const list = recipes.filter((r) => r.genre === g.name);
@@ -70,6 +74,12 @@ export function recipeListScreen() {
     <div class="chips" id="genres">
       ${genres.map((g) => `<button class="chip ${g === selectedGenre ? 'on' : ''}" data-genre="${esc(g)}">${esc(g)}</button>`).join('')}
     </div>
+    <div class="section-label">冷凍のしかた</div>
+    <div class="chips" id="freezes">
+      <button class="chip ${selectedFreeze === 'すべて' ? 'on' : ''}" data-freeze="すべて">すべて</button>
+      ${freezes.map((f) => `<button class="chip ${f === selectedFreeze ? 'on' : ''}" data-freeze="${esc(f)}">${esc(freezeShort(f))}（${recipes.filter((r) => r.freeze === f).length}）</button>`).join('')}
+    </div>
+    <p class="muted" id="freeze-desc"></p>
     <div class="grid2" style="margin-bottom:10px">
       <a class="btn sub" href="#/ai-add">🤖 AIで追加</a>
       <a class="btn sub" href="#/edit/new">＋ 自分で追加</a>
@@ -91,7 +101,8 @@ export function recipeListScreen() {
       const genreOk = selectedGenre === 'すべて' || block.dataset.genre === selectedGenre;
       let any = false;
       block.querySelectorAll('.recipe-row').forEach((row) => {
-        const ok = genreOk && (!q || row.dataset.search.includes(q));
+        const freezeOk = selectedFreeze === 'すべて' || row.dataset.freeze === selectedFreeze;
+        const ok = genreOk && freezeOk && (!q || row.dataset.search.includes(q));
         row.hidden = !ok;
         if (ok) { any = true; shown++; }
       });
@@ -100,6 +111,11 @@ export function recipeListScreen() {
       block.querySelector('.genre-desc').hidden = !!q;
     });
     root.querySelector('#none').hidden = shown > 0;
+    // 選んだ冷凍のしかたの説明（週末にやること・当日にやること）
+    const ft = FREEZE_TYPES.find((f) => f.name === selectedFreeze);
+    const desc = root.querySelector('#freeze-desc');
+    desc.hidden = !ft;
+    if (ft) desc.textContent = `週末：${ft.weekend}　／　当日：${ft.day}`;
     const mains = [...root.querySelectorAll('.recipe-row[data-genre]:not([hidden])')].filter((x) => x.dataset.genre !== '副菜').length;
     const sides = shown - mains;
     root.querySelector('#count').textContent = `主菜${mains}品・副菜${sides}品`;
@@ -118,6 +134,13 @@ export function recipeListScreen() {
         if (!b) return;
         selectedGenre = b.dataset.genre;
         root.querySelectorAll('#genres .chip').forEach((c) => c.classList.toggle('on', c === b));
+        applyFilter(root);
+      });
+      root.querySelector('#freezes').addEventListener('click', (e) => {
+        const b = e.target.closest('.chip');
+        if (!b) return;
+        selectedFreeze = b.dataset.freeze;
+        root.querySelectorAll('#freezes .chip').forEach((c) => c.classList.toggle('on', c === b));
         applyFilter(root);
       });
       applyFilter(root);

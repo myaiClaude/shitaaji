@@ -4,8 +4,9 @@
 // コンロの上に台（まな板）を置いて作業するので、仕込み全体を3つに分けます：
 //   ① 台の上でやること（コンロを使う前に全部）
 //        ・まとめて作る袋（凍ったまま・流水解凍）：野菜を切る → 調味料 → 肉 → 野菜をのせる → 平らにして冷凍
-//        ・1品ずつ作るもの・副菜の、切る・包むなどの下ごしらえ
-//   ② コンロでやること（台をどかしてから）：焼く・炒める・煮る
+//        ・副菜の「切る」作業も、袋の野菜と一緒に「野菜を切る」でまとめてやる
+//        ・1品ずつ作るものの、切る・包むなどの下ごしらえ（コンロを使わない副菜もここ）
+//   ② コンロでやること（台をどかしてから）：焼く・炒める・煮る（副菜は最後にまとめて）
 //   ③ 冷めてからやること（ダイニングテーブルでOK）：包む・小分けにする・重ねる・袋に書く
 // 手順がどこに入るかは、データの at（台／火／冷）か、なければ文章から自動で決めます。
 // 最後に在庫へ追加し（主菜は袋、副菜は回分）、余った食材を冷蔵庫の残り物に引き継げます。
@@ -28,6 +29,41 @@ const BATCH_TYPES = ['凍ったまま', '当日流水解凍'];
 const STOVE = /火|焼|炒め|煮|茹で|ゆで|フライパン|鍋|揚げ|沸騰/;
 // 切る下ごしらえが必要な材料のメモ
 const CUT_NOTE = /切|刻|ひと口大|角|ほぐ|ちぎ|みじん|ささがき/;
+// 「切る」手順か
+const CUT_WORD = /切|刻|ささがき|ほぐ|みじん|ちぎ/;
+const isCutStep = (t) => CUT_WORD.test(t.replace(/切らな(くて|い)/g, ''));
+
+// 「野菜を切る」にまとめる手順か
+//   「にんじんは皮をむき、細切りにする」のように、材料の名前で始まる切る手順だけ
+//   副菜：材料ならなんでも（ベーコンなど少しの肉もいっしょに）
+//   主菜：野菜だけ（肉を切るのは料理のところに残す。「袋の先をハサミで切る」なども残す）
+const shortName = (name) => name.replace(/^(ハーフ|カット|冷凍)/, '');
+function cutTarget(st, w) {
+  if (st.place !== '台' || !isCutStep(st.t)) return null;
+  for (const g of w.r.bag || []) {
+    for (const raw of g.items) {
+      const it = parseItem(raw);
+      if (!w.isSide && kindOf(it) !== 'veg') continue;
+      if (st.t.startsWith(shortName(it.name))) return it.name;
+    }
+  }
+  return null;
+}
+const isVegCutStep = (st, w) => !!cutTarget(st, w);
+
+// 手順に出てくる材料の量（例：「にんじんは細切り」→「にんじん 1/2本」）
+function amountsIn(text, w) {
+  const out = [];
+  for (const g of w.r.bag || []) {
+    for (const raw of g.items) {
+      const it = parseItem(raw);
+      const short = shortName(it.name);
+      if (it.name === '水' || !text.includes(short)) continue;
+      out.push(w.isSide ? scaledItemText(raw, w.n) : formatItem(it));
+    }
+  }
+  return out;
+}
 
 // 手順を「台」「火」「冷」に分ける
 //   最初にコンロを使う手順より前 → 台、最後にコンロを使う手順より後 → 冷、その間 → 火
@@ -91,10 +127,26 @@ function workOf(r, key, n, isSide) {
   const steps = raw.map((st, i) => ({ ...scaledStep(st, n), place: places[i] }));
   // 「切る」手順が書かれていない料理は、材料のメモ（ひと口大・薄切り など）から切る作業を作る
   const hasCutStep = steps.some((st) => st.place === '台' && /切|ささがき|ほぐ/.test(st.t));
-  const cuts = hasCutStep ? [] : (r.bag || []).flatMap((g) => g.items.map(parseItem))
-    .filter((it) => it.note && CUT_NOTE.test(it.note))
-    .map((it) => (isSide ? scaledItemText(it, n) : formatItem(it)));
-  return { key, r, n, isSide, title: isSide ? `${r.name}（${n}回分）` : r.name, groups, steps, cuts };
+  const cuts = hasCutStep ? [] : (r.bag || []).flatMap((g) => g.items.map((raw) => ({ raw, it: parseItem(raw) })))
+    .filter(({ it }) => it.note && CUT_NOTE.test(it.note))
+    .map(({ raw, it }) => ({ name: it.name, text: isSide ? scaledItemText(raw, n) : formatItem(it), veg: kindOf(it) !== 'meat' }));
+  // この料理に出てくる野菜を全部（「野菜を切る」に出すため）
+  const veg = [];
+  for (const g of r.bag || []) {
+    for (const raw of g.items) {
+      const it = parseItem(raw);
+      if (kindOf(it) === 'veg') veg.push({ name: it.name, text: isSide ? scaledItemText(raw, n) : formatItem(it) });
+    }
+  }
+  for (const u of r.uses || []) {
+    const src = getRecipe(u.id);
+    for (const raw of (src?.bag || []).flatMap((g) => g.items)) {
+      const it = parseItem(raw);
+      if (kindOf(it) !== 'veg' || (u.without || []).includes(it.name)) continue;
+      veg.push({ name: it.name, text: scaledItemText(raw, u.ratio), from: `${src.name}の分` });
+    }
+  }
+  return { key, r, n, isSide, title: isSide ? `${r.name}（${n}回分）` : r.name, groups, steps, cuts, veg };
 }
 
 export function prepScreen() {
@@ -130,10 +182,37 @@ export function prepScreen() {
     .filter((it) => kindOf(it) === 'veg')
     .map((it) => check(`cut:${i}:${it.name}`, checks, esc(formatItem(it)), esc(r.name)))).join('');
 
+  // 1品ずつ作るもの・副菜の、野菜を切る作業も、袋の野菜と一緒にここでまとめて切る
+  // （肉を切る作業は、それぞれの料理のところに残す）
+  const sides = works.filter((w) => w.isSide);
+  const sideCutLines = works.flatMap((w) => [
+    ...w.cuts.map((c, j) => ({ c, j })).filter(({ c }) => w.isSide || c.veg)
+      .map(({ c, j }) => check(`cut:${w.key}:${j}`, checks, `✂️ ${esc(c.text)}`, esc(w.title))),
+    ...w.steps.map((st, j) => ({ st, j }))
+      .filter(({ st }) => isVegCutStep(st, w))
+      .map(({ st, j }) => {
+        const amt = amountsIn(st.t, w);
+        return check(`st:${w.key}:${j}`, checks, esc(applyWatt(st.t, watt)), esc(w.title) + (amt.length ? `・${esc(amt.join('、'))}` : ''));
+      }),
+    // 上の2つに出てこない野菜も、全部ここに出す（切らずに使うものも、ここで出しておく）
+    ...(() => {
+      const covered = new Set([
+        ...w.cuts.filter((c) => w.isSide || c.veg).map((c) => c.name),
+        ...w.steps.map((st) => cutTarget(st, w)).filter(Boolean),
+      ]);
+      return w.veg.filter((v) => !covered.has(v.name))
+        .map((v, k) => check(`veg:${w.key}:${v.name}:${k}`, checks, esc(v.text), esc(w.title) + (v.from ? `（${esc(v.from)}）` : '')));
+    })(),
+  ]).join('');
+  const allCuts = cutLines + sideCutLines;
+  const cutCard = sub(batch.length ? '1. 野菜を切る' : '野菜を切る',
+    sideCutLines && cutLines ? '袋の分も、1品ずつ作るもの・副菜の分も、先に全部切っておくと、あとがラクです' : '先に全部切っておくと、あとがラクです', allCuts);
+
   const batchHtml = batch.length ? `
     <h3 class="sub-title">まとめて作る袋（${batch.length}袋）</h3>
     <p class="muted">冷凍用の保存袋（Mサイズ）を${batch.length}枚用意して、全部の袋で同じ作業を順番にします。肉は2cm角くらいの小さめに切ると、凍ったままでも火が通りやすくなります。</p>
-    ${sub('1. 野菜を切る', '先に全部切っておくと、あとがラクです', cutLines)}
+    ${cutCard}` : cutCard;
+  const batchRest = batch.length ? `
     ${sub('2. 全部の袋に調味料を入れて混ぜる', '', perRecipe('seasoning', 'sea', false))}
     ${sub('3. 肉を入れて、袋の上からもむ', '', perRecipe('meat', 'meat', true))}
     ${sub('4. 野菜を上にのせる（混ぜない）', '混ぜると野菜から水が出ます', perRecipe('veg', 'veg', false))}
@@ -145,13 +224,30 @@ export function prepScreen() {
     .map(({ st, j }) => check(`st:${w.key}:${j}`, checks, esc(applyWatt(st.t, watt))))
     .join('');
 
-  const boardWorks = works.map((w) => {
-    const cuts = w.cuts.map((c, j) => check(`cut:${w.key}:${j}`, checks, `✂️ ${esc(c)}`)).join('');
-    const steps = stepChecks(w, '台');
-    const mats = w.groups.map((g) => `
+  // 副菜がコンロを使うか（使わない副菜＝レンジで作るものは、①で全部やる）
+  const usesStove = (w) => w.steps.some((st) => st.place === '火');
+  // 副菜の「台」の手順のうち、切る作業以外（「野菜を切る」に入れなかったもの）
+  const sideOtherBoard = (w) => w.steps.map((st, j) => ({ st, j }))
+    .filter(({ st }) => st.place === '台' && !isVegCutStep(st, w))
+    .map(({ st, j }) => check(`st:${w.key}:${j}`, checks, esc(applyWatt(st.t, watt))))
+    .join('');
+
+  const matsOf = (w) => w.groups.map((g) => `
       <div class="section-label" style="margin-top:8px">${esc(g.title)}</div>
       <ul class="items">${g.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>
       ${g.note ? `<p class="note">${esc(g.note)}</p>` : ''}`).join('');
+
+  const boardWorks = works.filter((w) => !w.isSide || !usesStove(w)).map((w) => {
+    // 野菜を切る作業は上の「野菜を切る」に入れたので、ここは肉を切る作業と、それ以外の下ごしらえだけ
+    const cuts = w.isSide ? '' : w.cuts.map((c, j) => ({ c, j })).filter(({ c }) => !c.veg)
+      .map(({ c, j }) => check(`cut:${w.key}:${j}`, checks, `✂️ ${esc(c.text)}`)).join('');
+    let steps = sideOtherBoard(w);
+    // 手順のない料理（タネを混ぜて包むだけなど）は、材料のメモを作業として出す
+    if (!w.isSide && !steps && !w.steps.some((st) => st.place === '台')) {
+      steps = w.groups.map((g, k) => ({ g, k })).filter(({ g }) => g.note)
+        .map(({ g, k }) => check(`note:${w.key}:${k}`, checks, esc(g.title), esc(g.note))).join('');
+    }
+    const mats = matsOf(w);
     return `
       <div class="card">
         <h3>${esc(w.title)}${w.isSide ? ' <span class="tag">副菜</span>' : ` <span class="tag">${esc(w.r.freeze)}</span>`}</h3>
@@ -162,10 +258,21 @@ export function prepScreen() {
   }).join('');
 
   // ---------- ② コンロ ----------
-  const stoveWorks = works.map((w) => {
+  const stoveMains = works.filter((w) => !w.isSide).map((w) => {
     const steps = stepChecks(w, '火');
     return steps ? `<div class="card"><h3>${esc(w.title)}</h3><ul class="items">${steps}</ul></div>` : '';
   }).join('');
+  // 副菜は、主菜が終わってから最後にまとめて（切る作業は①で済んでいる）
+  const stoveSides = sides.filter(usesStove).map((w) => `
+      <div class="card">
+        <h3>${esc(w.title)} <span class="tag">副菜</span></h3>
+        <details><summary class="muted">材料を見る</summary>${matsOf(w)}</details>
+        <ul class="items">${sideOtherBoard(w)}${stepChecks(w, '火')}</ul>
+        ${w.n >= 4 ? `<p class="note">${esc(SIDE_BIG_NOTE)}</p>` : ''}
+      </div>`).join('');
+  const stoveWorks = stoveMains + (stoveSides
+    ? `<h3 class="sub-title">最後に副菜を炒める・煮る</h3><p class="muted">切る作業は①で済んでいます。</p>${stoveSides}`
+    : '');
 
   // ---------- ③ 冷めてから ----------
   const coolWorks = works.map((w) => {
@@ -210,8 +317,8 @@ export function prepScreen() {
 
   const body = `
     <div class="row-between" style="margin-bottom:8px"><span class="muted">電子レンジ</span>${wattToggle(watt)}</div>
-    ${part('①', '台の上でやること', 'コンロを使う前に、切る・袋に詰める・包むなどを全部すませます。', batchHtml + (boardWorks ? `<h3 class="sub-title">1品ずつ作るもの・副菜の下ごしらえ</h3>${boardWorks}` : ''))}
-    ${part('②', 'コンロでやること', '台をどかしてから。焼く・炒める・煮る。', stoveWorks)}
+    ${part('①', '台の上でやること', 'コンロを使う前に、切る・袋に詰める・包むなどを全部すませます。', batchHtml + batchRest + (boardWorks ? `<h3 class="sub-title">${works.some((w) => w.isSide && !usesStove(w)) ? '1品ずつ作るもの・レンジで作る副菜' : '1品ずつ作るものの下ごしらえ'}</h3>${boardWorks}` : ''))}
+    ${part('②', 'コンロでやること', '台をどかしてから。焼く・炒める・煮る。副菜は最後にまとめて。', stoveWorks)}
     ${part('③', '冷めてからやること', 'ダイニングテーブルでOK。包む・小分けにする・袋に書く。', coolWorks + labelHtml)}
     ${finish}
   `;
