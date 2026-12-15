@@ -42,7 +42,13 @@ export function weekdayScreen() {
       </div>`;
   }).join('');
 
-  const sideRows = sides.map((s) => {
+  // 副菜は、同じ副菜をまとめて合計の回分で見せる（期限は、いちばん近いもの）
+  const sideGroups = [];
+  for (const s of sides) {
+    const g = sideGroups.find((x) => x.recipeId === s.recipeId);
+    if (g) { g.servings += s.servings; g.parts += 1; } else sideGroups.push({ ...s, parts: 1 });
+  }
+  const sideRows = sideGroups.map((s) => {
     const r = getRecipe(s.recipeId);
     return `
       <div class="stock-row">
@@ -50,6 +56,7 @@ export function weekdayScreen() {
           <span class="name">${esc(r.name)}</span>
           <span class="tag">残り${s.servings}回分</span>
           <div>${expiryHtml(s.madeOn)}</div>
+          ${s.parts > 1 ? '<div class="muted">仕込み日がちがう分も合わせた回分です（食べると期限が近い分から減ります）</div>' : ''}
         </a>
         <button class="eat-btn" data-side="${esc(r.id)}">食べた<br><small>−1回分</small></button>
       </div>`;
@@ -69,6 +76,7 @@ export function weekdayScreen() {
       <a class="btn big" href="#/today">🍽<br>今日の1袋</a>
       <a class="btn big green" href="#/line">💬<br>LINEで相談</a>
     </div>
+    <a class="btn sub" href="#/weekday-shop" style="margin-bottom:10px">🛒 平日の買い足しリスト（料理ごと）</a>
 
     <h2 class="genre-title">冷凍庫の袋（期限が近い順）</h2>
     ${bags.length ? bagRows : '<p class="empty">冷凍庫の袋はありません。<br>週末に仕込むか、下のボタンから追加してください。</p>'}
@@ -151,7 +159,7 @@ export function stockAddScreen() {
         root.querySelector('#unit-label').textContent = isSide ? '回分（1回分＝2人分）' : '袋の数';
         cnt.value = r.yield || 1;
         root.querySelector('#hint').textContent = isSide
-          ? '副菜は3倍量で作ると3回分です。'
+          ? '1回分＝2人分です。同じ副菜を同じ仕込み日で追加すると、1つにまとめて足します。'
           : r.yield > 1 ? `この料理は1回作ると${r.yield}袋になります。` : '';
       };
       sel.addEventListener('change', sync);

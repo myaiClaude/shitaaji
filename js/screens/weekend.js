@@ -10,6 +10,8 @@ import { getRecipe } from '../lib/recipes.js';
 import { sideShortage, planServings } from '../lib/sides.js';
 import { SIDE_TARGET } from '../data/recipes.js';
 import { toast } from '../lib/ui.js';
+import { weekendShopDone } from './shopping.js';
+import { labelsDone } from './prep.js';
 
 // =============================================================
 // 週末の入り口
@@ -41,9 +43,9 @@ export function weekendScreen() {
     ${step(1, '#/fridge', '冷蔵庫の残り物', fridgeCount ? `${fridgeCount}品 入っています` : 'まだ何も入っていません', fridgeCount > 0)}
     ${step(2, '#/plan', 'おまかせセット', plan.recipeIds.length ? `${chosen}袋ぶん選んでいます（目標${need}袋）` : `${need}袋ぶん提案します`, plan.recipeIds.length > 0 && chosen >= need)}
     ${step(3, '#/sides', '副菜の作り置き', sideNeed === 0 ? `在庫が${sideStock}回分あるので、今週は作らなくてOK` : plan.sides.length ? plan.sides.map((x) => `${getRecipe(x.id).name} ${x.n}回分`).join('・') : `${sideNeed}回分つくる（在庫 ${sideStock}回分／目標${SIDE_TARGET}回分）`, sideNeed === 0 || planServings(plan.sides) >= sideNeed)}
-    ${step(4, '#/shopping', '買い物リスト', '残り物を差し引いて、パックや袋の数で', false)}
+    ${step(4, '#/shopping', '買い物リスト', weekendShopDone(plan) ? '週末の分は全部買いました' : '週末の仕込みで買うもの（平日の分は平日タブへ）', weekendShopDone(plan))}
     ${step(5, '#/prep', '仕込みモード', plan.stocked ? '在庫に追加しました' : 'まとめて作る順番で案内', plan.stocked)}
-    ${step(6, '#/labels', '袋ラベル', '袋に書くこと（料理名・仕込み日）', false)}
+    ${step(6, '#/labels', '袋ラベル', labelsDone(plan) ? '全部の袋に書きました' : '袋に料理名と仕込み日を書く', labelsDone(plan))}
 
     <button class="btn sub" id="reset" style="margin-top:20px">新しい週を始める</button>
     <p class="muted" style="text-align:center">今週選んだ料理と、買い物・仕込みのチェックを消します。<br>冷蔵庫の残り物と、家にある調味料のチェックはそのまま残ります。</p>

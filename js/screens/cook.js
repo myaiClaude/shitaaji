@@ -2,7 +2,8 @@
 // 焼き方ガイド＋タイマー
 // -------------------------------------------------------------
 // 1ページに1つずつ、大きく表示します。
-//   （流水解凍の料理だけ）袋ごと流水解凍 → 準備（当日足すもの・タレ）
+//   （買い足すものがあるとき）この料理で買い足すもの
+//   → （流水解凍の料理だけ）袋ごと流水解凍 → 準備（当日足すもの・タレ）
 //   → 手順1、2、3… → できあがり（定食セット・在庫を減らす）
 // 料理中は画面が暗くならないようにします。
 // =============================================================
@@ -16,6 +17,8 @@ import { suggestSides } from '../lib/teishoku.js';
 import { toast } from '../lib/ui.js';
 import { PASTA_RULE } from '../data/recipes.js';
 import { ratingHtml, mountRating } from './rating.js';
+import { dayShopFor, anyToBuy, lineHtml, mountShopChecks } from './shopping.js';
+import { getPlan } from '../lib/plan.js';
 
 // 料理ごとの「いま何ページ目か」と「タイマーの±調整（分）」を覚えておく
 const pageOf = {};
@@ -25,6 +28,8 @@ const ateNow = {};
 
 function buildPages(r) {
   const pages = [];
+  // 最初に、この料理で買い足すもの（なければ出さない）
+  if (r.genre !== '副菜' && anyToBuy(dayShopFor(r.id))) pages.push({ type: 'shop' });
   let steps = r.steps.map(normStep);
   if (needsThaw(r)) {
     pages.push({ type: 'thaw' });
@@ -74,6 +79,17 @@ function boardTasks(r) {
 
 function pageHtml(r, page, watt) {
   switch (page.type) {
+    case 'shop': {
+      const list = dayShopFor(r.id);
+      const checks = getPlan().shopChecks;
+      return `
+        <div class="cook-card">
+          <div class="cook-step-no">まず最初に</div>
+          <div class="cook-text">🛒 この料理で買い足すもの</div>
+          <p class="muted" style="margin-top:0">冷蔵庫にあるものを差し引いた量です。買ったらチェック（平日の買い足しリストと同じチェックです）。</p>
+          <ul class="items shop-list">${list.map(({ l, key }) => lineHtml(l, key, checks, false)).join('')}</ul>
+        </div>`;
+    }
     case 'thaw':
       return `
         <div class="cook-card thaw-card">
@@ -186,6 +202,7 @@ export function cookScreen(id) {
     mount(root, rerender) {
       keepAwake(true);
       mountRating(root, rerender);
+      mountShopChecks(root, rerender);
       const go = (n) => {
         pageOf[id] = Math.max(0, Math.min(pages.length - 1, idx + n));
         rerender();

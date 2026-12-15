@@ -14,6 +14,13 @@ import { GENRES, SIDE_TARGET, SIDE_MAX_PER_DISH, SIDE_BIG_NOTE } from '../data/r
 
 let swapIndex = -1; // 入れ替え中の料理の番号（-1は入れ替えていない）
 
+// 主菜が決まったら、副菜もすぐ提案する
+//   （副菜の画面で自分で回分を変えたら sidesManual になり、それからは勝手に変えない）
+function autoSides(p) {
+  if (p.sidesManual) return;
+  p.sides = p.recipeIds.length ? suggestSidePlan(sideShortage(), p.recipeIds) : [];
+}
+
 function leftoverText(all) {
   const list = all.filter((x) => !x.keeps);
   if (!list.length) return '余りはほとんどなし';
@@ -36,10 +43,26 @@ function recipeOptions(list) {
 }
 
 export function planScreen() {
-  const plan = getPlan();
+  let plan = getPlan();
+  // 主菜があって副菜がまだなら、ここで提案しておく
+  if (plan.recipeIds.length && !plan.sides.length && !plan.sidesManual && sideShortage() > 0) plan = updatePlan(autoSides);
   const need = shortage();
   const fridge = getFridge();
   const chosenBags = planBags(plan.recipeIds);
+  const sideNeed = sideShortage();
+  const sideCard = plan.recipeIds.length ? `
+    <div class="card">
+      <div class="row-between">
+        <h3 style="margin:0">🥬 副菜${plan.sidesManual ? '' : '（おまかせ）'}</h3>
+        <a class="small-btn" href="#/sides">変える</a>
+      </div>
+      ${sideNeed === 0
+        ? '<p class="muted" style="margin:6px 0 0">在庫が足りているので、今週は作らなくてOK</p>'
+        : plan.sides.length
+          ? `<ul class="items">${plan.sides.map((x) => `<li>${esc(getRecipe(x.id).name)}　<b>${x.n}回分</b></li>`).join('')}</ul>
+             <p class="muted" style="margin:0">足りない${sideNeed}回分を、今週の主菜に合う副菜で作ります。</p>`
+          : '<p class="muted" style="margin:6px 0 0">まだ選んでいません</p>'}
+    </div>` : '';
   const { lines, fridgeLeft } = setWaste(plan.recipeIds, fridge);
   const allLeft = leftoverList(lines, fridgeLeft);
   const leftovers = allLeft.filter((x) => !x.keeps);
@@ -91,6 +114,7 @@ export function planScreen() {
     <p class="muted">選ぶ順番：①冷蔵庫の残り物を使い切る ②同じ食材の料理を組み合わせてパックを使い切る ③肉の種類とジャンルがかぶりすぎない</p>
 
     ${rows}
+    ${sideCard}
 
     ${plan.recipeIds.length && chosenBags < need ? `<button class="btn" id="fill">🎲 足りない${need - chosenBags}袋をおまかせで足す</button>` : ''}
     <select class="input" id="add" style="margin:10px 0"><option value="">＋ 料理を自分で追加する</option>${recipeOptions(candidates())}</select>
@@ -106,7 +130,7 @@ export function planScreen() {
         ${keepsLeft.length ? `<p class="muted">日持ちするので余ってもOK：${keepsLeft.map((x) => esc(`${x.name} ${fmtAmount(masterOf(x.name), x.amount)}`)).join('、')}</p>` : ''}
         ${usedFromFridge.length ? `<div class="section-label" style="margin-top:10px">冷蔵庫から使うもの</div><ul class="items">${usedFromFridge.map((l) => `<li>${esc(l.name)}：${esc(fmtAmount(l.m, l.fromFridge))}</li>`).join('')}</ul>` : ''}
       </div>
-      <a class="btn" href="#/sides">次へ：副菜をえらぶ ›</a>` : ''}
+      <a class="btn" href="#/shopping">次へ：買い物リスト ›</a>` : ''}
   `;
 
   return {
@@ -119,6 +143,7 @@ export function planScreen() {
           if (seedChange) p.seed = Math.floor(Math.random() * 100000);
           p.recipeIds = suggestSet(need, fridge, p.seed);
           p.stocked = false;
+          autoSides(p);
         });
         swapIndex = -1;
         rerender();
@@ -130,17 +155,18 @@ export function planScreen() {
           // 今の料理は残したまま、足りない分だけ選ぶ
           const extra = suggestSet(need - planBags(p.recipeIds), fridge, p.seed + p.recipeIds.length, p.recipeIds);
           p.recipeIds = [...p.recipeIds, ...extra];
+          autoSides(p);
         });
         rerender();
       });
       root.querySelector('#add').addEventListener('change', (e) => {
         if (!e.target.value) return;
-        updatePlan((p) => { p.recipeIds.push(e.target.value); });
+        updatePlan((p) => { p.recipeIds.push(e.target.value); autoSides(p); });
         rerender();
       });
       root.querySelector('#swap-any')?.addEventListener('change', (e) => {
         if (!e.target.value) return;
-        updatePlan((p) => { p.recipeIds[swapIndex] = e.target.value; });
+        updatePlan((p) => { p.recipeIds[swapIndex] = e.target.value; autoSides(p); });
         swapIndex = -1;
         rerender();
       });
@@ -149,12 +175,12 @@ export function planScreen() {
         if (!b) return;
         if (b.dataset.swap != null) { swapIndex = Number(b.dataset.swap) === swapIndex ? -1 : Number(b.dataset.swap); rerender(); }
         if (b.dataset.remove != null) {
-          updatePlan((p) => { p.recipeIds.splice(Number(b.dataset.remove), 1); });
+          updatePlan((p) => { p.recipeIds.splice(Number(b.dataset.remove), 1); autoSides(p); });
           swapIndex = -1;
           rerender();
         }
         if (b.dataset.swapTo) {
-          updatePlan((p) => { p.recipeIds[swapIndex] = b.dataset.swapTo; });
+          updatePlan((p) => { p.recipeIds[swapIndex] = b.dataset.swapTo; autoSides(p); });
           toast('入れ替えて、余りを計算し直しました');
           swapIndex = -1;
           rerender();
@@ -212,6 +238,7 @@ export function sidesScreen() {
         </div>`;
     }).join('')}
     <p class="muted">分量は「元のレシピ（1回分）× 作る回分」で計算して、作り方・買い物リスト・仕込みモードに出します。作ったら、仕込みモードの最後の「全部できた！」で在庫に入ります。</p>
+    <p class="muted">おまかせセットで主菜を選ぶと、副菜もおまかせで提案します。ここで回分を変えると、そのあとは主菜を変えても副菜はそのままにします（「おまかせで決める」を押すと、また提案に戻ります）。</p>
     <a class="btn sub" href="#/shopping">次へ：買い物リスト ›</a>
   `;
 
@@ -221,7 +248,7 @@ export function sidesScreen() {
     html,
     mount(root, rerender) {
       root.querySelector('#side-omakase')?.addEventListener('click', () => {
-        updatePlan((p) => { p.sides = suggestSidePlan(need, p.recipeIds); });
+        updatePlan((p) => { p.sides = suggestSidePlan(need, p.recipeIds); p.sidesManual = false; });
         toast('副菜を決めました');
         rerender();
       });
@@ -235,6 +262,7 @@ export function sidesScreen() {
           if (cur) cur.n = n;
           else p.sides.push({ id, n });
           p.sides = p.sides.filter((x) => x.n > 0);
+          p.sidesManual = true;
         });
         rerender();
       });

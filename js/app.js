@@ -14,7 +14,7 @@ import { recipeListScreen, recipeDetailScreen, rulesScreen } from './screens/rec
 import { settingsScreen } from './screens/settings.js';
 import { weekendScreen, fridgeScreen } from './screens/weekend.js';
 import { planScreen, sidesScreen } from './screens/omakase.js';
-import { shoppingScreen } from './screens/shopping.js';
+import { shoppingScreen, weekdayShopScreen } from './screens/shopping.js';
 import { prepScreen, labelsScreen } from './screens/prep.js';
 import { weekdayScreen, stockAddScreen } from './screens/weekday.js';
 import { todayScreen } from './screens/today.js';
@@ -32,6 +32,7 @@ const ROUTES = [
   { path: /^\/stock-add$/, tab: 'weekday', screen: () => stockAddScreen() },
   { path: /^\/today$/, tab: 'weekday', screen: () => todayScreen() },
   { path: /^\/line$/, tab: 'weekday', screen: () => lineScreen() },
+  { path: /^\/weekday-shop$/, tab: 'weekday', screen: () => weekdayShopScreen() },
   {
     path: /^\/cook\/([\w-]+)$/, tab: 'weekday', screen: (id) => cookScreen(id),
     // ほかの画面から来たときは、ガイドを最初のページから始める（レシピ全体を見て戻ったときはそのまま）

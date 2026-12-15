@@ -78,12 +78,23 @@ export function eatRecipe(recipeId) {
 
 // ---------- 副菜 ----------
 export function getSides() {
-  return load('sides', []).filter((s) => getRecipe(s.recipeId) && s.servings > 0).sort(byExpiry);
+  // 前に別々に入れた「同じ副菜・同じ仕込み日」の分は、ここで1つにまとめておく
+  const raw = load('sides', []);
+  const merged = [];
+  for (const s of raw) {
+    const same = merged.find((x) => x.recipeId === s.recipeId && x.madeOn === s.madeOn);
+    if (same) same.servings += s.servings; else merged.push({ ...s });
+  }
+  if (merged.length !== raw.length) save('sides', merged);
+  return merged.filter((s) => getRecipe(s.recipeId) && s.servings > 0).sort(byExpiry);
 }
 
 export function addSide(recipeId, madeOn, servings = 3) {
   const sides = load('sides', []);
-  sides.push({ id: newId(), recipeId, madeOn, servings });
+  // 同じ副菜・同じ仕込み日なら、1つにまとめて回分を足す（5回分＋1回分 → 6回分）
+  const same = sides.find((s) => s.recipeId === recipeId && s.madeOn === madeOn && s.servings > 0);
+  if (same) same.servings += servings;
+  else sides.push({ id: newId(), recipeId, madeOn, servings });
   save('sides', sides);
 }
 
