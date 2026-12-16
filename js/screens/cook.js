@@ -17,7 +17,7 @@ import { suggestSides } from '../lib/teishoku.js';
 import { toast } from '../lib/ui.js';
 import { PASTA_RULE } from '../data/recipes.js';
 import { ratingHtml, mountRating } from './rating.js';
-import { dayShopFor, anyToBuy, lineHtml, mountShopChecks } from './shopping.js';
+import { dayAllFor, mountShopChecks } from './shopping.js';
 import { getPlan } from '../lib/plan.js';
 
 // 料理ごとの「いま何ページ目か」と「タイマーの±調整（分）」を覚えておく
@@ -29,7 +29,7 @@ const ateNow = {};
 function buildPages(r) {
   const pages = [];
   // 最初に、この料理で買い足すもの（なければ出さない）
-  if (r.genre !== '副菜' && anyToBuy(dayShopFor(r.id))) pages.push({ type: 'shop' });
+  if (r.genre !== '副菜' && dayAllFor(r.id).length) pages.push({ type: 'shop' });
   let steps = r.steps.map(normStep);
   if (needsThaw(r)) {
     pages.push({ type: 'thaw' });
@@ -57,6 +57,59 @@ function timerBlock(key, label, baseSec, watt) {
     </div>`;
 }
 
+// 手順の文に、当日足すもの・タレの分量を書き足す（「水を入れる」→「水（大さじ2）を入れる」）
+//   ・材料の名前が文に出てきたら、最初の1回だけ（すぐ後ろに量が書いてあるときは足さない）
+//   ・「流水」「水分」「水溶き」のように、ほかの言葉の一部になっているときは足さない
+const KANJI_KATA = /[\u4E00-\u9FFF\u30A1-\u30FAー]/;
+// 量を足さないとき：「油を切る」「水を捨てる」「水に沈める」のように使う量ではないとき、
+// 「卵を2個落とす」のように、すぐ後ろに数があるとき、「残った油」「余分な油」のとき
+const NOT_USE_AFTER = /^(を(切|吸|捨|拭|細く|かけ)|に沈|で洗|が|の[0-9０-９])/;
+const NOT_USE_BEFORE = /(残|余分な|残しておいた)$/;
+const HAS_AMOUNT = /^[（(]?\s*(大さじ|小さじ|[0-9０-９]|少々|適量|ひとつまみ)/;
+function amountMap(r) {
+  const map = new Map();
+  for (const raw of [...(r.dayOf || []), ...(r.sauce?.items || [])]) {
+    const it = parseItem(raw);
+    if (!it.name || map.has(it.name)) continue;
+    const amt = formatItem({ ...it, note: '', opt: false }).slice(it.name.length);
+    if (amt) map.set(it.name, amt);
+  }
+  return map;
+}
+export function withAmounts(text, r) {
+  let out = text;
+  const map = amountMap(r);
+  // 長い名前から先に（「ピザ用チーズ」と「チーズ」など）
+  const names = [...map.keys()].sort((a, b) => b.length - a.length);
+  const done = [];
+  for (const name of names) {
+    const shorts = [name, name.replace(/^(冷凍|カット|ハーフ)/, '')];
+    for (const w of [...new Set(shorts)]) {
+      let from = 0;
+      let hit = -1;
+      while ((hit = out.indexOf(w, from)) >= 0) {
+        const before = out[hit - 1] || '';
+        const after = out.slice(hit + w.length);
+        // ほかの言葉の一部か、もう書き足した名前の中か
+        const inside = done.some((d) => hit >= d.start && hit < d.end);
+        const near = /[0-9０-９]/.test(after.slice(0, 4));
+        const ok = !inside && !KANJI_KATA.test(before) && !KANJI_KATA.test(after[0] || '') && !HAS_AMOUNT.test(after)
+          && !NOT_USE_AFTER.test(after) && !NOT_USE_BEFORE.test(out.slice(Math.max(0, hit - 6), hit)) && !near;
+        if (ok) break;
+        from = hit + w.length;
+        hit = -1;
+      }
+      if (hit < 0) continue;
+      const add = `（${map.get(name)}）`;
+      out = out.slice(0, hit + w.length) + add + out.slice(hit + w.length);
+      for (const d of done) if (d.start > hit) { d.start += add.length; d.end += add.length; }
+      done.push({ start: hit, end: hit + w.length + add.length });
+      break;
+    }
+  }
+  return out;
+}
+
 // 当日足すもののうち、台の上で下ごしらえが必要なもの（切る・溶く・水溶き など）と、タレを混ぜる作業
 const BOARD_NOTE = /切り|切る|刻|溶き|ほぐ|おろし|ちぎ/;
 function boardTasks(r) {
@@ -80,14 +133,23 @@ function boardTasks(r) {
 function pageHtml(r, page, watt) {
   switch (page.type) {
     case 'shop': {
-      const list = dayShopFor(r.id);
-      const checks = getPlan().shopChecks;
+      const list = dayAllFor(r.id);
+      const toBuy = list.filter((x) => !x.checked).length;
       return `
         <div class="cook-card">
           <div class="cook-step-no">まず最初に</div>
-          <div class="cook-text">🛒 この料理で買い足すもの</div>
-          <p class="muted" style="margin-top:0">冷蔵庫にあるものを差し引いた量です。買ったらチェック（平日の買い足しリストと同じチェックです）。</p>
-          <ul class="items shop-list">${list.map(({ l, key }) => lineHtml(l, key, checks, false)).join('')}</ul>
+          <div class="cook-text">🛒 この料理で使うもの</div>
+          <p class="muted" style="margin-top:0">冷蔵庫にあるもの・家にあるものは、最初からチェックが入っています。<b>チェックが入っていないものを買ってください。</b>冷蔵庫に本当はなかったら、チェックを外してください。</p>
+          <ul class="items shop-list">${list.map((x) => `
+            <li class="shop-line ${x.checked ? 'got' : ''}">
+              <label>
+                <input type="checkbox" data-check="${esc(x.key)}" data-keep="1" ${x.checked ? 'checked' : ''}>
+                <span class="shop-body">
+                  <span class="shop-head"><span class="shop-name">${esc(x.name)}　${esc(x.use)}</span><b class="shop-buy">${esc(x.checked || x.buy ? x.status : '買う（なかった）')}</b></span>
+                </span>
+              </label>
+            </li>`).join('')}</ul>
+          ${toBuy ? `<p class="note">買うもの：${toBuy}品</p>` : '<p class="done-msg">✅ 全部そろっています</p>'}
         </div>`;
     }
     case 'thaw':
@@ -123,7 +185,7 @@ function pageHtml(r, page, watt) {
       return `
         <div class="cook-card">
           <div class="cook-step-no">手順 ${page.no} / ${r.steps.length}</div>
-          <div class="cook-text">${esc(applyWatt(page.step.t, watt))}</div>
+          <div class="cook-text">${esc(withAmounts(applyWatt(page.step.t, watt), r))}</div>
           ${sec ? timerBlock(`${r.id}-${page.no}`, `手順${page.no}・${r.name}`, sec, watt) : ''}
         </div>`;
     }

@@ -40,20 +40,19 @@ export function buildShopping(plan = getPlan()) {
   const weekend = withHave(w.lines, fridge).filter((l) => !l.m.pantry).sort(byCat);
 
   // ② 平日：料理ごと。冷蔵庫には「週末に使った残り」と「買ったパックの余り」が入っているとして、
-  //    上の料理から順に作ったときの量で計算する
+  //    料理ごとに別々に計算する（どの料理を先に作っても、その料理に必要な分がちゃんと出るように。
+  //    ほかの平日の料理で買ったものは、あてにしない）
   const addLeftovers = (fridgeLeft, lines) => {
     const next = { ...fridgeLeft };
     for (const l of lines) if (l.leftover > EPS && l.m.sell && !l.m.pantry) next[l.name] = (next[l.name] || 0) + l.leftover;
     return next;
   };
-  let left = addLeftovers(w.fridgeLeft, w.lines);
+  const base = addLeftovers(w.fridgeLeft, w.lines);
   const days = plan.recipeIds.map((id, index) => {
     const r = getRecipe(id);
     const items = weekdayItems(r);
-    const before = { ...left };
-    const c = computeLines(items, left);
-    left = addLeftovers(c.fridgeLeft, c.lines);
-    const lines = withHave(c.lines, before).filter((l) => !l.m.pantry).sort(byCat);
+    const c = computeLines(items, { ...base });
+    const lines = withHave(c.lines, base).filter((l) => !l.m.pantry).sort(byCat);
     return { recipe: r, index, lines };
   }).filter((d) => d.lines.length);
 
@@ -75,6 +74,32 @@ export function dayShopFor(recipeId, plan = getPlan()) {
     .map((l) => ({ l, key: `c:${recipeId}:${l.name}` }));
 }
 
+// 1つの料理で当日使うものを全部（調理モードの最初のページ用）
+//   冷蔵庫にある・家にあるもの → 最初からチェック済み、買わないといけないもの → チェックなし
+//   チェックは自分で付け外しできる（冷蔵庫の残り物の量がちがうこともあるので）
+export function dayAllFor(recipeId, plan = getPlan()) {
+  const have = getPantry();
+  const checks = plan.shopChecks;
+  const stateOf = (key, def) => (key in checks ? !!checks[key] : def);
+  const shop = dayShopFor(recipeId, plan).map(({ l, key }) => {
+    const def = l.optOnly || enoughOf(l);
+    return {
+      key, name: l.name, use: l.optOnly ? 'お好みで' : fmtNeed(l) || '少し',
+      status: l.optOnly ? 'お好みで' : enoughOf(l) ? '冷蔵庫にある' : `買う：${buyText(l)}`,
+      buy: !def, checked: stateOf(key, def),
+    };
+  });
+  const pantry = computeLines(weekdayItems(getRecipe(recipeId)), {}).lines.filter((l) => l.m.pantry).map((l) => {
+    const key = `p:${recipeId}:${l.name}`;
+    const def = !!have[l.name] || l.optOnly;
+    return {
+      key, name: l.name, use: l.optOnly ? 'お好みで' : fmtNeed(l) || '少し',
+      status: def ? '家にある' : '家にあるか確認', buy: !def, checked: stateOf(key, def),
+    };
+  });
+  return [...shop, ...pantry];
+}
+
 // 買わないといけないものがあるか（冷蔵庫で足りるもの・お好みのものだけなら false）
 export function anyToBuy(list) {
   return list.some(({ l }) => !l.optOnly && !enoughOf(l));
@@ -84,8 +109,11 @@ export function anyToBuy(list) {
 export function weekendShopDone(plan = getPlan()) {
   if (!plan.recipeIds.length && !plan.sides.length) return false;
   const { weekend } = buildShopping(plan);
-  return weekend.every((l) => l.optOnly || enoughOf(l) || plan.shopChecks[`w:${l.name}`]);
+  return weekend.every((l) => l.optOnly || isGot(l, `w:${l.name}`, plan.shopChecks));
 }
+
+// そろったか（チェックを付けた／外したらそのとおり。さわっていなければ、冷蔵庫で足りるものはそろっている）
+const isGot = (l, key, checks) => (key in checks ? !!checks[key] : enoughOf(l));
 
 // 冷蔵庫の分で足りるか（「少し」だけ使うものは、冷蔵庫に少しでもあれば足りるとする）
 const enoughOf = (l) => !l.optOnly && (
@@ -106,7 +134,8 @@ function buyText(l) {
 
 export function lineHtml(l, key, checks, showUsers) {
   const enough = enoughOf(l);
-  const checked = !!checks[key] || enough;
+  // 冷蔵庫で足りるものは最初からチェック済み。外すこともできる（冷蔵庫の量がちがうとき）
+  const checked = key in checks ? !!checks[key] : enough;
   const use = l.optOnly ? 'お好みで' : fmtNeed(l) || '少し';
   const have = l.have > EPS ? fmtAmount(l.m, l.have) : 'なし';
   // 売っている単位で買うと、足りない量より多くなるとき
@@ -121,7 +150,7 @@ export function lineHtml(l, key, checks, showUsers) {
   return `
     <li class="shop-line ${checked ? 'got' : ''}">
       <label>
-        <input type="checkbox" data-check="${esc(key)}" ${checked ? 'checked' : ''} ${enough ? 'disabled' : ''}>
+        <input type="checkbox" data-check="${esc(key)}" data-keep="1" ${checked ? 'checked' : ''}>
         <span class="shop-body">
           <span class="shop-head"><span class="shop-name">${esc(l.name)}</span><b class="shop-buy">${esc(buyText(l))}</b></span>
           <span class="shop-grid">
@@ -194,7 +223,7 @@ export function shoppingScreen() {
     const ch = getPlan().shopChecks;
     const h = getPantry();
     const lineOf = (l) => `・${l.name} ${buyText(l)}`;
-    const need = (l, key) => !ch[key] && !enoughOf(l) && !l.optOnly;
+    const need = (l, key) => !isGot(l, key, ch) && !l.optOnly;
     const w = fresh.weekend.filter((l) => need(l, `w:${l.name}`)).map(lineOf);
     const p = fresh.pantry.filter((l) => !h[l.name]).map((l) => `・${l.name}`);
     return ['🛒 買い物リスト', '', '【週末の仕込み】', ...w, ...(p.length ? ['', '【調味料（家にあるか見てね）】', ...p] : [])].join('\n');
@@ -233,7 +262,7 @@ export function weekdayShopScreen() {
   const html = !plan.recipeIds.length
     ? '<p class="empty">今週の料理がまだ選ばれていません。<br>週末タブの「おまかせセット」で選ぶと、ここに出ます。</p>'
     : `
-    <p class="muted">その料理を作る日に足すもの（卵・豆腐・麺など）です。食べたい日に、その料理の分だけ買えばOK。「冷蔵庫にある」は、週末に使った残りと買ったパックの余りを、上の料理から順に使ったときの量です。</p>
+    <p class="muted">その料理を作る日に足すもの（卵・豆腐・麺など）です。食べたい日に、その料理の分だけ買えばOK。「冷蔵庫にある」は、週末の仕込みのあとに残る量です。料理ごとに別々に計算しているので、どの料理を先に作っても大丈夫。同じ食材をほかの料理で買ったら、冷蔵庫にあるかを見てからチェックしてください。</p>
     <button class="btn green" id="send">📤 買い足しリストを送る・コピー</button>
     ${days.length ? days.map((d) => `
       <div class="card">
@@ -246,7 +275,7 @@ export function weekdayShopScreen() {
     const fresh = buildShopping(getPlan());
     const ch = getPlan().shopChecks;
     const out = fresh.days.flatMap((day) => {
-      const list = day.lines.filter((l) => !ch[`d:${day.index}:${l.name}`] && !enoughOf(l) && !l.optOnly).map((l) => `・${l.name} ${buyText(l)}`);
+      const list = day.lines.filter((l) => !isGot(l, `d:${day.index}:${l.name}`, ch) && !l.optOnly).map((l) => `・${l.name} ${buyText(l)}`);
       return list.length ? ['', `【${day.recipe.name}】`, ...list] : [];
     });
     return ['🛒 平日の買い足しリスト', ...out].join('\n');
@@ -276,7 +305,8 @@ export function mountShopChecks(root, rerender) {
     const key = e.target.dataset.check;
     if (!key) return;
     updatePlan((p) => {
-      if (e.target.checked) p.shopChecks[key] = true;
+      if (e.target.dataset.keep) p.shopChecks[key] = e.target.checked;
+      else if (e.target.checked) p.shopChecks[key] = true;
       else delete p.shopChecks[key];
     });
     rerender();

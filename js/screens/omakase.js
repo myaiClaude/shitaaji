@@ -113,8 +113,10 @@ export function planScreen() {
       : `<button class="btn" id="suggest">🎲 おまかせで${need}袋ぶん提案する</button>`}
     <p class="muted">選ぶ順番：①冷蔵庫の残り物を使い切る ②同じ食材の料理を組み合わせてパックを使い切る ③肉の種類とジャンルがかぶりすぎない</p>
 
-    ${rows}
     ${sideCard}
+    ${plan.recipeIds.length ? '<div class="section-label" style="margin-top:12px">今週の主菜</div>' : ''}
+
+    ${rows}
 
     ${plan.recipeIds.length && chosenBags < need ? `<button class="btn" id="fill">🎲 足りない${need - chosenBags}袋をおまかせで足す</button>` : ''}
     <select class="input" id="add" style="margin:10px 0"><option value="">＋ 料理を自分で追加する</option>${recipeOptions(candidates())}</select>
