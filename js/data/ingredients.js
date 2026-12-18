@@ -34,6 +34,8 @@ export const INGREDIENTS = [
   { name: '生鮭', cat: '肉・魚', base: '切れ', sell: { unit: 'パック', size: 2 } },
   { name: 'ベーコン', cat: '肉・魚', base: '枚', sell: { unit: 'パック', size: 4 }, stock: true },
   { name: 'ハーフベーコン', cat: '肉・魚', base: '枚', sell: { unit: 'パック', size: 8 } },
+  { name: 'ウインナー', cat: '肉・魚', base: '本', sell: { unit: '袋', size: 8 } },
+  { name: 'ハンバーグのタネ（市販）', cat: '肉・魚', base: 'g', sell: { unit: 'パック', size: 400 } },
 
   // ---------- 野菜 ----------
   { name: '玉ねぎ', cat: '野菜', base: '個', sell: { unit: '個', size: 1 }, stock: true },

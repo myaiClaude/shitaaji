@@ -316,3 +316,7 @@ ol.howto li { padding: 4px 0; }
 .shop-line.got .shop-grid { opacity: .5; }
 /* 売り単位の画面 */
 .sell-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+
+/* カロリー */
+.tag.kcal { background: #fff1e6; color: #a4501a; }
+.kcal-box { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: #fff7f0; }

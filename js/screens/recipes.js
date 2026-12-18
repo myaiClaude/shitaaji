@@ -9,11 +9,26 @@ import { esc, applyWatt, groupLines, normStep, stepSeconds, formatSeconds, parse
 import { getSettings, setSetting } from '../lib/store.js';
 import { getRating } from '../lib/ratings.js';
 import { ratingHtml, mountRating } from './rating.js';
+import { recipeKcal, kcalText } from '../lib/kcal.js';
 
 // 一覧で選んでいるジャンル（画面を行き来しても覚えておく）
 let selectedGenre = 'すべて';
 let selectedFreeze = 'すべて'; // 冷凍のしかた（凍ったまま・流水解凍 など）
 let searchText = '';
+
+// ---------- カロリー（1人分の目安） ----------
+function kcalBox(r) {
+  const k = recipeKcal(r);
+  if (!k || k.kcal <= 0) return '';
+  const what = r.genre === '副菜' ? '1人分（1回分の半分）' : r.perPerson ? '1人分' : '1人分（1袋の半分）';
+  return `
+    <div class="kcal-box">
+      <div><b>🔥 ${esc(what)} ${esc(kcalText(k.kcal))}</b></div>
+      ${k.rice ? `<div class="muted small">ご飯（茶わん1杯150g）を足すと ${esc(kcalText(k.kcal + k.rice))}</div>` : ''}
+      ${k.missing.length ? `<div class="muted small">※ ${esc(k.missing.join('・'))} は計算に入っていません</div>` : ''}
+      <div class="muted small">材料からの目安です。「お好みで」の材料は入れていません。揚げ焼きの油は1/3だけ数えています。</div>
+    </div>`;
+}
 
 // ---------- 料理につける小さな札 ----------
 export function recipeTags(r) {
@@ -22,6 +37,8 @@ export function recipeTags(r) {
   tags.push(`<span class="tag ${cls}">${esc(freezeShort(r.freeze))}</span>`);
   if (r.genre !== '副菜') tags.push(`<span class="tag">${esc(r.main)}${r.mainNote ? `（${esc(r.mainNote)}）` : ''}</span>`);
   if (r.genre !== '副菜') tags.push(`<span class="tag">当日${r.dayMin}分</span>`);
+  const k = recipeKcal(r);
+  if (k && k.kcal > 0) tags.push(`<span class="tag kcal">🔥 1人${esc(kcalText(k.kcal))}</span>`);
   if (r.batch) tags.push(`<span class="tag">${esc(r.batch)}</span>`);
   const rt = getRating(r.id);
   if (rt?.stars) tags.push(`<span class="tag stars">${'★'.repeat(rt.stars)}</span>`);
@@ -205,6 +222,7 @@ export function recipeDetailScreen(id) {
       <div class="muted">${esc(r.no)}．${esc(r.genre)}</div>
       <div class="name">${esc(r.name)}</div>
       <div>${recipeTags(r)}</div>
+      ${kcalBox(r)}
       ${r.intro ? `<p class="note intro">${esc(r.intro)}</p>` : ''}
       <div class="row-between" style="margin-top:10px">
         <span class="muted">電子レンジ</span>${wattToggle(watt)}
