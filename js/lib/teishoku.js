@@ -25,3 +25,11 @@ export function suggestSides(recipe) {
   }
   return { inStock, missing };
 }
+
+// おすすめの副菜：合う副菜を、在庫があるもの → ないものの順に
+// [{ recipe, servings }]（servings は今の在庫の回分）
+export function recommendedSides(recipe) {
+  if (!recipe || recipe.genre === '副菜') return [];
+  const { inStock, missing } = suggestSides(recipe);
+  return [...inStock, ...missing.map((r) => ({ recipe: r, servings: 0 }))];
+}

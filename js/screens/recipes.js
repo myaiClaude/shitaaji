@@ -10,6 +10,7 @@ import { getSettings, setSetting } from '../lib/store.js';
 import { getRating } from '../lib/ratings.js';
 import { ratingHtml, mountRating } from './rating.js';
 import { recipeKcal, kcalText } from '../lib/kcal.js';
+import { sideRecoLine, sideRecoCard } from './sidereco.js';
 
 // 一覧で選んでいるジャンル（画面を行き来しても覚えておく）
 let selectedGenre = 'すべて';
@@ -60,6 +61,7 @@ function recipeRow(r) {
       <span class="body">
         <span class="name">${esc(r.name)}</span><br>
         ${recipeTags(r)}
+        ${r.genre !== '副菜' ? `<br>${sideRecoLine(r)}` : ''}
       </span>
       <span class="arrow">›</span>
     </a>`;
@@ -228,6 +230,7 @@ export function recipeDetailScreen(id) {
         <span class="muted">電子レンジ</span>${wattToggle(watt)}
       </div>
     </div>`);
+  parts.push(sideRecoCard(r));
 
   // 流水解凍のお知らせ
   if (needsThaw(r)) {

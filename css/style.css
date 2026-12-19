@@ -320,3 +320,4 @@ ol.howto li { padding: 4px 0; }
 /* カロリー */
 .tag.kcal { background: #fff1e6; color: #a4501a; }
 .kcal-box { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: #fff7f0; }
+.side-reco { display: inline-block; margin-top: 4px; font-size: 13px; color: #3d6b35; }

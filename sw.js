@@ -5,7 +5,7 @@
 // ・電波がないときは、前に読み込んだファイルを使います
 // ファイルを増やしたら、下の FILES にも足してください。
 // =============================================================
-const CACHE = 'shitaaji-20261218-2147';
+const CACHE = 'shitaaji-20261219-2106';
 const FILES = [
   './',
   './index.html',
@@ -49,6 +49,7 @@ const FILES = [
   './js/screens/settings.js',
   './js/screens/shopping.js',
   './js/screens/today.js',
+  './js/screens/sidereco.js',
   './js/screens/weekday.js',
   './js/screens/weekend.js',
 ];
